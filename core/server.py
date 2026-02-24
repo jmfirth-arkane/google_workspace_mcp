@@ -438,19 +438,47 @@ async def health_check(request: Request):
 
 
 @server.custom_route("/attachments/{file_id}", methods=["GET"])
-async def serve_attachment(file_id: str):
-    """Serve a stored attachment file."""
+async def serve_attachment(request: Request):
+    """Serve a stored attachment file with authentication."""
     from core.attachment_storage import get_attachment_storage
 
+    file_id = request.path_params.get("file_id", "")
+    user_email = None
+
+    # Authenticate the request if OAuth 2.1 is enabled
+    if is_oauth21_enabled() and _auth_provider:
+        auth_header = request.headers.get("authorization", "")
+        if not auth_header.startswith("Bearer "):
+            logger.warning(f"Attachment access denied: no valid Authorization header for {file_id}")
+            return JSONResponse(
+                {"error": "Authentication required"}, status_code=401
+            )
+        token = auth_header[7:]
+        try:
+            verified = await _auth_provider.verify_token(token)
+            if not verified:
+                logger.warning(f"Attachment access denied: invalid token for {file_id}")
+                return JSONResponse(
+                    {"error": "Invalid or expired token"}, status_code=401
+                )
+            user_email = getattr(verified, "email", None)
+            if not user_email and hasattr(verified, "claims"):
+                user_email = verified.claims.get("email")
+        except Exception as e:
+            logger.error(f"Attachment auth error: {e}")
+            return JSONResponse(
+                {"error": "Authentication failed"}, status_code=401
+            )
+
     storage = get_attachment_storage()
-    metadata = storage.get_attachment_metadata(file_id)
+    metadata = storage.get_attachment_metadata(file_id, user_email=user_email)
 
     if not metadata:
         return JSONResponse(
             {"error": "Attachment not found or expired"}, status_code=404
         )
 
-    file_path = storage.get_attachment_path(file_id)
+    file_path = storage.get_attachment_path(file_id, user_email=user_email)
     if not file_path:
         return JSONResponse({"error": "Attachment file not found"}, status_code=404)
 

@@ -107,19 +107,50 @@ class MinimalOAuthServer:
     def _setup_attachment_route(self):
         """Setup the attachment serving route."""
         from core.attachment_storage import get_attachment_storage
+        from auth.oauth_config import is_oauth21_enabled
 
         @self.app.get("/attachments/{file_id}")
         async def serve_attachment(file_id: str, request: Request):
-            """Serve a stored attachment file."""
+            """Serve a stored attachment file with authentication."""
+            user_email = None
+
+            # Authenticate the request if OAuth 2.1 is enabled
+            if is_oauth21_enabled():
+                auth_header = request.headers.get("authorization", "")
+                if not auth_header.startswith("Bearer "):
+                    logger.warning(f"Attachment access denied: no valid Authorization header for {file_id}")
+                    return JSONResponse(
+                        {"error": "Authentication required"}, status_code=401
+                    )
+                token = auth_header[7:]
+                try:
+                    from core.server import get_auth_provider
+                    auth_provider = get_auth_provider()
+                    if auth_provider:
+                        verified = await auth_provider.verify_token(token)
+                        if not verified:
+                            logger.warning(f"Attachment access denied: invalid token for {file_id}")
+                            return JSONResponse(
+                                {"error": "Invalid or expired token"}, status_code=401
+                            )
+                        user_email = getattr(verified, "email", None)
+                        if not user_email and hasattr(verified, "claims"):
+                            user_email = verified.claims.get("email")
+                except Exception as e:
+                    logger.error(f"Attachment auth error: {e}")
+                    return JSONResponse(
+                        {"error": "Authentication failed"}, status_code=401
+                    )
+
             storage = get_attachment_storage()
-            metadata = storage.get_attachment_metadata(file_id)
+            metadata = storage.get_attachment_metadata(file_id, user_email=user_email)
 
             if not metadata:
                 return JSONResponse(
                     {"error": "Attachment not found or expired"}, status_code=404
                 )
 
-            file_path = storage.get_attachment_path(file_id)
+            file_path = storage.get_attachment_path(file_id, user_email=user_email)
             if not file_path:
                 return JSONResponse(
                     {"error": "Attachment file not found"}, status_code=404

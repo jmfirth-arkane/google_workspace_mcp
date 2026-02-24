@@ -558,7 +558,8 @@ async def download_chat_attachment(
     storage = get_attachment_storage()
     b64_data = base64.urlsafe_b64encode(file_bytes).decode("utf-8")
     result = storage.save_attachment(
-        base64_data=b64_data, filename=filename, mime_type=content_type
+        base64_data=b64_data, filename=filename, mime_type=content_type,
+        user_email=user_google_email,
     )
 
     result_lines = [

@@ -364,6 +364,7 @@ async def get_drive_file_download_url(
             base64_data=base64_data,
             filename=output_filename,
             mime_type=output_mime_type,
+            user_email=user_google_email,
         )
 
         result_lines = [

@@ -965,7 +965,8 @@ async def get_gmail_attachment_content(
 
         # Save attachment to local disk
         result = storage.save_attachment(
-            base64_data=base64_data, filename=filename, mime_type=mime_type
+            base64_data=base64_data, filename=filename, mime_type=mime_type,
+            user_email=user_google_email,
         )
 
         result_lines = [

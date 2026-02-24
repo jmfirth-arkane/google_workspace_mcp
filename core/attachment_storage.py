@@ -50,6 +50,7 @@ class AttachmentStorage:
         base64_data: str,
         filename: Optional[str] = None,
         mime_type: Optional[str] = None,
+        user_email: Optional[str] = None,
     ) -> SavedAttachment:
         """
         Save an attachment to local disk.
@@ -128,7 +129,7 @@ class AttachmentStorage:
 
         # Store metadata
         expires_at = datetime.now() + timedelta(seconds=self.expiration_seconds)
-        self._metadata[file_id] = {
+        metadata_entry = {
             "file_path": str(file_path),
             "filename": filename or f"attachment{extension}",
             "mime_type": mime_type or "application/octet-stream",
@@ -136,15 +137,21 @@ class AttachmentStorage:
             "created_at": datetime.now(),
             "expires_at": expires_at,
         }
+        if user_email:
+            metadata_entry["user_email"] = user_email
+        self._metadata[file_id] = metadata_entry
 
         return SavedAttachment(file_id=file_id, path=str(file_path))
 
-    def get_attachment_path(self, file_id: str) -> Optional[Path]:
+    def get_attachment_path(
+        self, file_id: str, user_email: Optional[str] = None
+    ) -> Optional[Path]:
         """
         Get the file path for an attachment ID.
 
         Args:
             file_id: Unique file ID
+            user_email: If provided, verify the attachment belongs to this user
 
         Returns:
             Path object if file exists and not expired, None otherwise
@@ -154,6 +161,15 @@ class AttachmentStorage:
             return None
 
         metadata = self._metadata[file_id]
+
+        # User-scoping check
+        if user_email and metadata.get("user_email") and metadata["user_email"] != user_email:
+            logger.warning(
+                f"SECURITY: User {user_email} attempted to access attachment {file_id} "
+                f"owned by {metadata['user_email']}"
+            )
+            return None
+
         file_path = Path(metadata["file_path"])
 
         # Check if expired
@@ -170,12 +186,15 @@ class AttachmentStorage:
 
         return file_path
 
-    def get_attachment_metadata(self, file_id: str) -> Optional[Dict]:
+    def get_attachment_metadata(
+        self, file_id: str, user_email: Optional[str] = None
+    ) -> Optional[Dict]:
         """
         Get metadata for an attachment.
 
         Args:
             file_id: Unique file ID
+            user_email: If provided, verify the attachment belongs to this user
 
         Returns:
             Metadata dict if exists and not expired, None otherwise
@@ -183,7 +202,17 @@ class AttachmentStorage:
         if file_id not in self._metadata:
             return None
 
-        metadata = self._metadata[file_id].copy()
+        raw_metadata = self._metadata[file_id]
+
+        # User-scoping check
+        if user_email and raw_metadata.get("user_email") and raw_metadata["user_email"] != user_email:
+            logger.warning(
+                f"SECURITY: User {user_email} attempted to access metadata for attachment {file_id} "
+                f"owned by {raw_metadata['user_email']}"
+            )
+            return None
+
+        metadata = raw_metadata.copy()
 
         # Check if expired
         if datetime.now() > metadata["expires_at"]:
