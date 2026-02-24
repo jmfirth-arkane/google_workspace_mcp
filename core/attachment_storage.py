@@ -8,6 +8,7 @@ Files are automatically cleaned up after expiration (default 1 hour).
 import base64
 import logging
 import os
+import threading
 import uuid
 from pathlib import Path
 from typing import NamedTuple, Optional, Dict
@@ -44,6 +45,7 @@ class AttachmentStorage:
     def __init__(self, expiration_seconds: int = DEFAULT_EXPIRATION_SECONDS):
         self.expiration_seconds = expiration_seconds
         self._metadata: Dict[str, Dict] = {}
+        self._lock = threading.Lock()
 
     def save_attachment(
         self,
@@ -139,7 +141,8 @@ class AttachmentStorage:
         }
         if user_email:
             metadata_entry["user_email"] = user_email
-        self._metadata[file_id] = metadata_entry
+        with self._lock:
+            self._metadata[file_id] = metadata_entry
 
         return SavedAttachment(file_id=file_id, path=str(file_path))
 
@@ -156,35 +159,36 @@ class AttachmentStorage:
         Returns:
             Path object if file exists and not expired, None otherwise
         """
-        if file_id not in self._metadata:
-            logger.warning(f"Attachment {file_id} not found in metadata")
-            return None
+        with self._lock:
+            if file_id not in self._metadata:
+                logger.warning(f"Attachment {file_id} not found in metadata")
+                return None
 
-        metadata = self._metadata[file_id]
+            metadata = self._metadata[file_id]
 
-        # User-scoping check
-        if user_email and metadata.get("user_email") and metadata["user_email"] != user_email:
-            logger.warning(
-                f"SECURITY: User {user_email} attempted to access attachment {file_id} "
-                f"owned by {metadata['user_email']}"
-            )
-            return None
+            # User-scoping check
+            if user_email and metadata.get("user_email") and metadata["user_email"] != user_email:
+                logger.warning(
+                    f"SECURITY: User {user_email} attempted to access attachment {file_id} "
+                    f"owned by {metadata['user_email']}"
+                )
+                return None
 
-        file_path = Path(metadata["file_path"])
+            file_path = Path(metadata["file_path"])
 
-        # Check if expired
-        if datetime.now() > metadata["expires_at"]:
-            logger.info(f"Attachment {file_id} has expired, cleaning up")
-            self._cleanup_file(file_id)
-            return None
+            # Check if expired
+            if datetime.now() > metadata["expires_at"]:
+                logger.info(f"Attachment {file_id} has expired, cleaning up")
+                self._cleanup_file(file_id)
+                return None
 
-        # Check if file exists
-        if not file_path.exists():
-            logger.warning(f"Attachment file {file_path} does not exist")
-            del self._metadata[file_id]
-            return None
+            # Check if file exists
+            if not file_path.exists():
+                logger.warning(f"Attachment file {file_path} does not exist")
+                del self._metadata[file_id]
+                return None
 
-        return file_path
+            return file_path
 
     def get_attachment_metadata(
         self, file_id: str, user_email: Optional[str] = None
@@ -199,27 +203,28 @@ class AttachmentStorage:
         Returns:
             Metadata dict if exists and not expired, None otherwise
         """
-        if file_id not in self._metadata:
-            return None
+        with self._lock:
+            if file_id not in self._metadata:
+                return None
 
-        raw_metadata = self._metadata[file_id]
+            raw_metadata = self._metadata[file_id]
 
-        # User-scoping check
-        if user_email and raw_metadata.get("user_email") and raw_metadata["user_email"] != user_email:
-            logger.warning(
-                f"SECURITY: User {user_email} attempted to access metadata for attachment {file_id} "
-                f"owned by {raw_metadata['user_email']}"
-            )
-            return None
+            # User-scoping check
+            if user_email and raw_metadata.get("user_email") and raw_metadata["user_email"] != user_email:
+                logger.warning(
+                    f"SECURITY: User {user_email} attempted to access metadata for attachment {file_id} "
+                    f"owned by {raw_metadata['user_email']}"
+                )
+                return None
 
-        metadata = raw_metadata.copy()
+            metadata = raw_metadata.copy()
 
-        # Check if expired
-        if datetime.now() > metadata["expires_at"]:
-            self._cleanup_file(file_id)
-            return None
+            # Check if expired
+            if datetime.now() > metadata["expires_at"]:
+                self._cleanup_file(file_id)
+                return None
 
-        return metadata
+            return metadata
 
     def _cleanup_file(self, file_id: str) -> None:
         """Remove file and metadata."""
@@ -240,28 +245,32 @@ class AttachmentStorage:
         Returns:
             Number of files cleaned up
         """
-        now = datetime.now()
-        expired_ids = [
-            file_id
-            for file_id, metadata in self._metadata.items()
-            if now > metadata["expires_at"]
-        ]
+        with self._lock:
+            now = datetime.now()
+            expired_ids = [
+                file_id
+                for file_id, metadata in self._metadata.items()
+                if now > metadata["expires_at"]
+            ]
 
-        for file_id in expired_ids:
-            self._cleanup_file(file_id)
+            for file_id in expired_ids:
+                self._cleanup_file(file_id)
 
-        return len(expired_ids)
+            return len(expired_ids)
 
 
 # Global instance
 _attachment_storage: Optional[AttachmentStorage] = None
+_attachment_storage_lock = threading.Lock()
 
 
 def get_attachment_storage() -> AttachmentStorage:
     """Get the global attachment storage instance."""
     global _attachment_storage
     if _attachment_storage is None:
-        _attachment_storage = AttachmentStorage()
+        with _attachment_storage_lock:
+            if _attachment_storage is None:
+                _attachment_storage = AttachmentStorage()
     return _attachment_storage
 
 
