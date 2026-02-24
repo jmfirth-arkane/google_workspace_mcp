@@ -676,6 +676,12 @@ def require_google_service(
                     f"Method={auth_method or 'none'}, User={authenticated_user or 'none'}, "
                     f"Service={service_name} v{service_version}, MCPSessionID={mcp_session_id or 'none'}: {e}"
                 )
+                from core.audit import audit_auth_failure
+                audit_auth_failure(
+                    reason=str(e),
+                    user_email=authenticated_user,
+                    session_id=mcp_session_id,
+                )
                 # Re-raise the original error without wrapping it
                 raise
 

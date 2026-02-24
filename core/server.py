@@ -452,9 +452,11 @@ async def serve_attachment(request: Request):
 
     # Authenticate the request if OAuth 2.1 is enabled
     if is_oauth21_enabled() and _auth_provider:
+        from core.audit import audit_access_denied
         auth_header = request.headers.get("authorization", "")
         if not auth_header.startswith("Bearer "):
             logger.warning(f"Attachment access denied: no valid Authorization header for {file_id}")
+            audit_access_denied("anonymous", f"attachment:{file_id}", "no authorization header")
             return JSONResponse(
                 {"error": "Authentication required"}, status_code=401
             )
@@ -463,6 +465,7 @@ async def serve_attachment(request: Request):
             verified = await _auth_provider.verify_token(token)
             if not verified:
                 logger.warning(f"Attachment access denied: invalid token for {file_id}")
+                audit_access_denied("anonymous", f"attachment:{file_id}", "invalid token")
                 return JSONResponse(
                     {"error": "Invalid or expired token"}, status_code=401
                 )

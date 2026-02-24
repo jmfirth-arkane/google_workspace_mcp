@@ -376,8 +376,14 @@ class OAuth21SessionStore:
                     )
                 elif self._session_auth_binding[mcp_session_id] != user_email:
                     # Security: Attempt to bind session to different user
+                    from core.audit import audit_access_denied
                     logger.error(
                         f"SECURITY: Attempt to rebind session {mcp_session_id} from {self._session_auth_binding[mcp_session_id]} to {user_email}"
+                    )
+                    audit_access_denied(
+                        user_email,
+                        f"session:{mcp_session_id}",
+                        f"session already bound to {self._session_auth_binding[mcp_session_id]}",
                     )
                     raise ValueError(
                         f"Session {mcp_session_id} is already bound to a different user"
@@ -475,12 +481,19 @@ class OAuth21SessionStore:
             Google Credentials object if validation passes, None otherwise
         """
         with self._lock:
+            from core.audit import audit_access_denied
+
             # Priority 1: Check auth token email (most secure, from verified JWT)
             if auth_token_email:
                 if auth_token_email != requested_user_email:
                     logger.error(
                         f"SECURITY VIOLATION: Token for {auth_token_email} attempted to access "
                         f"credentials for {requested_user_email}"
+                    )
+                    audit_access_denied(
+                        auth_token_email,
+                        f"credentials:{requested_user_email}",
+                        "token email mismatch",
                     )
                     return None
                 # Token email matches, allow access
@@ -495,6 +508,11 @@ class OAuth21SessionStore:
                             f"SECURITY VIOLATION: Session {session_id} (bound to {bound_user}) "
                             f"attempted to access credentials for {requested_user_email}"
                         )
+                        audit_access_denied(
+                            bound_user,
+                            f"credentials:{requested_user_email}",
+                            f"session {session_id} bound to different user",
+                        )
                         return None
                     # Session binding matches, allow access
                     return self.get_credentials(requested_user_email)
@@ -506,6 +524,11 @@ class OAuth21SessionStore:
                         logger.error(
                             f"SECURITY VIOLATION: MCP session {session_id} (user {mcp_user}) "
                             f"attempted to access credentials for {requested_user_email}"
+                        )
+                        audit_access_denied(
+                            mcp_user,
+                            f"credentials:{requested_user_email}",
+                            f"MCP session {session_id} bound to different user",
                         )
                         return None
                     # MCP session matches, allow access

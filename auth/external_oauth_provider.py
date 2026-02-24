@@ -124,6 +124,8 @@ class ExternalOAuthProvider(GoogleProvider):
                     logger.info(
                         f"Validated external access token for: {user_info['email']}"
                     )
+                    from core.audit import audit_auth_success
+                    audit_auth_success(user_info["email"], "external_oauth")
 
                     scope_list = list(getattr(self, "required_scopes", []) or [])
                     access_token = WorkspaceAccessToken(
@@ -140,11 +142,15 @@ class ExternalOAuthProvider(GoogleProvider):
                     )
                     return access_token
                 else:
+                    from core.audit import audit_auth_failure
                     logger.error("Could not get user info from access token")
+                    audit_auth_failure("no user info from access token")
                     return None
 
             except Exception as e:
+                from core.audit import audit_auth_failure
                 logger.error(f"Error validating external access token: {e}")
+                audit_auth_failure(f"external token validation error: {e}")
                 return None
 
         # For JWT tokens, use parent class implementation

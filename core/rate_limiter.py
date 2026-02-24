@@ -88,6 +88,8 @@ class RateLimitMiddleware(Middleware):
             user_email = context.fastmcp_context.get_state("authenticated_user_email")
 
         if user_email and not self._check_rate_limit(user_email):
+            from core.audit import audit_rate_limited
+            audit_rate_limited(user_email, self._rpm, "1 minute")
             raise Exception(
                 f"Rate limit exceeded: {self._rpm} requests per minute. "
                 f"Please wait before making more requests."
