@@ -6,6 +6,7 @@ This module provides MCP tools for interacting with Google Contacts via the Peop
 
 import asyncio
 import logging
+import threading
 from typing import Any, Dict, List, Optional
 
 from googleapiclient.errors import HttpError
@@ -31,6 +32,7 @@ CONTACT_GROUP_FIELDS = "name,groupType,memberCount,metadata"
 
 # Cache warmup tracking
 _search_cache_warmed_up: Dict[str, bool] = {}
+_search_cache_lock = threading.Lock()
 
 
 def _format_contact(person: Dict[str, Any], detailed: bool = False) -> str:
@@ -201,10 +203,9 @@ async def _warmup_search_cache(service: Resource, user_google_email: str) -> Non
         service: Authenticated People API service.
         user_google_email: User's email for tracking.
     """
-    global _search_cache_warmed_up
-
-    if _search_cache_warmed_up.get(user_google_email):
-        return
+    with _search_cache_lock:
+        if _search_cache_warmed_up.get(user_google_email):
+            return
 
     try:
         logger.debug(f"[contacts] Warming up search cache for {user_google_email}")
@@ -213,7 +214,8 @@ async def _warmup_search_cache(service: Resource, user_google_email: str) -> Non
             .searchContacts(query="", readMask="names", pageSize=1)
             .execute
         )
-        _search_cache_warmed_up[user_google_email] = True
+        with _search_cache_lock:
+            _search_cache_warmed_up[user_google_email] = True
         logger.debug(f"[contacts] Search cache warmed up for {user_google_email}")
     except HttpError as e:
         # Warmup failure is non-fatal, search may still work
