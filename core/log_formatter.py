@@ -6,6 +6,7 @@ to match the safe_print output format.
 """
 
 import logging
+import logging.handlers
 import os
 import re
 import sys
@@ -186,7 +187,14 @@ def configure_file_logging(logger_name: str = None) -> bool:
         log_file_dir = os.path.dirname(log_file_dir)
         log_file_path = os.path.join(log_file_dir, "mcp_server_debug.log")
 
-        file_handler = logging.FileHandler(log_file_path, mode="a")
+        max_bytes = int(os.getenv("WORKSPACE_MCP_LOG_MAX_BYTES", str(10 * 1024 * 1024)))
+        backup_count = int(os.getenv("WORKSPACE_MCP_LOG_BACKUP_COUNT", "5"))
+
+        file_handler = logging.handlers.RotatingFileHandler(
+            log_file_path,
+            maxBytes=max_bytes,
+            backupCount=backup_count,
+        )
         file_handler.setLevel(logging.DEBUG)
 
         file_formatter = logging.Formatter(
