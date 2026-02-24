@@ -63,6 +63,11 @@ server = SecureFastMCP(
 auth_info_middleware = AuthInfoMiddleware()
 server.add_middleware(auth_info_middleware)
 
+# Add per-user rate limiting (runs after auth middleware sets user email)
+from core.rate_limiter import RateLimitMiddleware
+
+server.add_middleware(RateLimitMiddleware())
+
 
 def _parse_bool_env(value: str) -> bool:
     """Parse environment variable string to boolean."""
